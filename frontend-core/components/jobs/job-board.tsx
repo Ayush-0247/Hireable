@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { BriefcaseBusiness, CalendarClock, ExternalLink, Loader2, MapPin, Wallet } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/shared/empty-state';
@@ -265,7 +266,14 @@ export function JobBoard({
                 <article key={job.id} className="flex flex-col rounded-2xl border border-stone-800 bg-[#28201E] p-5 text-stone-200">
                   <div className="flex items-start justify-between gap-4">
                     <div>
-                      <h2 className="text-base font-semibold text-stone-100">{job.title}</h2>
+                      <h2 className="text-base font-semibold text-stone-100">
+                        <Link
+                          href={`/dashboard/jobs/${encodeURIComponent(job.id)}`}
+                          className="transition-colors hover:text-red-300 focus-visible:outline-none focus-visible:underline"
+                        >
+                          {job.title}
+                        </Link>
+                      </h2>
                       <p className="mt-0.5 text-xs text-stone-400">{job.company}</p>
                     </div>
                     {typeof job.matchScore === 'number' && (
@@ -331,6 +339,12 @@ export function JobBoard({
                         {job.source ?? 'Partner role'}
                       </span>
                       <div className="flex items-center gap-2">
+                        <Link
+                          href={`/dashboard/jobs/${encodeURIComponent(job.id)}`}
+                          className="rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs font-semibold text-stone-200 transition-colors hover:bg-stone-800 hover:text-white"
+                        >
+                          View details
+                        </Link>
                         {alreadyConfirmed && existingApp && (
                           <span className="rounded border border-stone-700 bg-stone-900 px-2 py-0.5 text-[11px] font-medium text-stone-300">
                             Tracked: {formatApplicationStageLabel(existingApp.status)}
