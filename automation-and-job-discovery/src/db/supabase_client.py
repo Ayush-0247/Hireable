@@ -86,12 +86,14 @@ class SupabaseHandler:
             location TEXT,
             url TEXT UNIQUE,
             source TEXT,
+            description TEXT,
+            required_skills TEXT,
             matched_skills TEXT,
             relevance_score REAL,
             match_reason TEXT,
             is_remote INTEGER,
             job_type TEXT,
-            employment_type TEXT,
+            employment_type TEXT DEFAULT 'full_time',
             compensation_type TEXT DEFAULT 'undisclosed',
             compensation_currency TEXT,
             compensation_min REAL,
@@ -103,7 +105,13 @@ class SupabaseHandler:
             remote_eligibility TEXT,
             source_publisher TEXT,
             source_attribution_url TEXT,
+            publication_status TEXT DEFAULT 'unpublished',
+            is_msot_post INTEGER DEFAULT 0,
+            is_sample INTEGER DEFAULT 0,
             posted_at TEXT,
+            last_checked_at TEXT,
+            closed_at TEXT,
+            expires_at TEXT,
             created_at TEXT
         )
         """)
@@ -128,13 +136,15 @@ class SupabaseHandler:
             cursor.execute(
                 "ALTER TABLE readiness_scores ADD COLUMN algorithm_version TEXT DEFAULT 'v1.0.0'"
             )
-        # Migrate discovered_jobs: add structured columns if created before this version
+        # Migrate discovered_jobs: add any columns missing in older local SQLite caches
         job_columns = {
             str(row[1]) for row in cursor.execute("PRAGMA table_info(discovered_jobs)").fetchall()
         }
-        for col_name, col_type in [
+        for col_name, col_def in (
             ("student_id", "TEXT"),
-            ("employment_type", "TEXT"),
+            ("description", "TEXT"),
+            ("required_skills", "TEXT"),
+            ("employment_type", "TEXT DEFAULT 'full_time'"),
             ("compensation_type", "TEXT DEFAULT 'undisclosed'"),
             ("compensation_currency", "TEXT"),
             ("compensation_min", "REAL"),
@@ -146,9 +156,15 @@ class SupabaseHandler:
             ("remote_eligibility", "TEXT"),
             ("source_publisher", "TEXT"),
             ("source_attribution_url", "TEXT"),
-        ]:
+            ("publication_status", "TEXT DEFAULT 'unpublished'"),
+            ("is_msot_post", "INTEGER DEFAULT 0"),
+            ("is_sample", "INTEGER DEFAULT 0"),
+            ("last_checked_at", "TEXT"),
+            ("closed_at", "TEXT"),
+            ("expires_at", "TEXT"),
+        ):
             if col_name not in job_columns:
-                cursor.execute(f"ALTER TABLE discovered_jobs ADD COLUMN {col_name} {col_type}")
+                cursor.execute(f"ALTER TABLE discovered_jobs ADD COLUMN {col_name} {col_def}")
         conn.commit()
         conn.close()
 
@@ -284,7 +300,8 @@ class SupabaseHandler:
                     "id,title,company,location,url,source,description,"
                     "required_skills,matched_skills,relevance_score,match_reason,"
                     "is_remote,job_type,employment_type,publication_status,"
-                    "posted_at,student_id,boolean_matched"
+                    "is_msot_post,is_sample,posted_at,last_checked_at,closed_at,"
+                    "expires_at,student_id,boolean_matched"
                 )
                 .eq("student_id", student_id)
                 .gte("created_at", cutoff)
@@ -327,6 +344,8 @@ class SupabaseHandler:
                 "is_remote", "job_type", "posted_at",
             ]
             optional_cols = [
+                "description",
+                "required_skills",
                 "employment_type",
                 "compensation_type",
                 "compensation_currency",
@@ -339,6 +358,12 @@ class SupabaseHandler:
                 "remote_eligibility",
                 "source_publisher",
                 "source_attribution_url",
+                "publication_status",
+                "is_msot_post",
+                "is_sample",
+                "last_checked_at",
+                "closed_at",
+                "expires_at",
             ]
             present_optional = [c for c in optional_cols if c in cols]
             all_select_cols = select_cols + present_optional
@@ -369,10 +394,20 @@ class SupabaseHandler:
                     "relevance_score": r[7], "match_reason": r[8],
                     "is_remote": bool(r[9]), "job_type": r[10],
                     "posted_at": r[11], "student_id": student_id,
-                    "publication_status": "published",
+                    "publication_status": "unpublished",
                 }
                 for offset, col_name in enumerate(present_optional):
-                    record[col_name] = r[len(select_cols) + offset]
+                    raw_val = r[len(select_cols) + offset]
+                    if col_name == "required_skills":
+                        record[col_name] = json.loads(raw_val) if raw_val else []
+                    elif col_name in ("is_msot_post", "is_sample"):
+                        record[col_name] = bool(raw_val)
+                    elif col_name == "publication_status":
+                        record[col_name] = raw_val or "unpublished"
+                    elif col_name == "description":
+                        record[col_name] = raw_val or ""
+                    else:
+                        record[col_name] = raw_val
                 results.append(record)
             return results
         except Exception as e:
@@ -414,11 +449,16 @@ class SupabaseHandler:
             "source_attribution_url",
             "publication_status",
             "is_msot_post",
+            "is_sample",
             "boolean_matched",
             "posted_at",
+            "last_checked_at",
+            "closed_at",
+            "expires_at",
             "updated_at",
         }
         import uuid as _uuid
+
         from src.job_discovery.aggregator import canonicalize_job_url
 
         cleaned_by_canonical: Dict[str, Dict[str, Any]] = {}
@@ -486,7 +526,7 @@ class SupabaseHandler:
                     if existing.get("is_msot_post") is True:
                         preserved["is_msot_post"] = True
                     existing_status = str(existing.get("publication_status") or "").strip().lower()
-                    if existing_status in {"unpublished", "retired"}:
+                    if existing_status in {"unpublished", "closed", "retired"}:
                         preserved["publication_status"] = existing_status
                     updated_rows.append(preserved)
 
@@ -534,28 +574,34 @@ class SupabaseHandler:
                 canonical_url = canonicalize_job_url(str(job.get("url") or ""))
                 sqlite_url = canonical_url or job.get("url")
                 sqlite_id = job.get("id")
+                sqlite_status = job.get("publication_status") or "unpublished"
                 try:
                     existing_row = cur.execute(
-                        "SELECT id, student_id FROM discovered_jobs WHERE url = ?",
+                        "SELECT id, student_id, publication_status FROM discovered_jobs WHERE url = ?",
                         (sqlite_url,),
                     ).fetchone()
                     if existing_row:
                         sqlite_id = existing_row[0]
                         if existing_row[1] is not None:
                             sqlite_student_id = existing_row[1]
+                        existing_status = str(existing_row[2] or "").strip().lower()
+                        if existing_status in {"unpublished", "closed", "retired"}:
+                            sqlite_status = existing_status
                     cur.execute(
                         """
                         INSERT OR REPLACE INTO discovered_jobs (
                             id, student_id, title, company, location, url,
-                            source, matched_skills, relevance_score,
-                            match_reason, is_remote, job_type, employment_type,
-                            compensation_type, compensation_currency,
-                            compensation_min, compensation_max,
-                            application_deadline, experience_level, field,
-                            work_mode, remote_eligibility, source_publisher,
-                            source_attribution_url, posted_at,
-                            created_at
-                        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                            source, description, required_skills, matched_skills,
+                            relevance_score, match_reason, is_remote, job_type,
+                            employment_type, compensation_type,
+                            compensation_currency, compensation_min,
+                            compensation_max, application_deadline,
+                            experience_level, field, work_mode,
+                            remote_eligibility, source_publisher,
+                            source_attribution_url, publication_status,
+                            is_msot_post, is_sample, posted_at,
+                            last_checked_at, closed_at, expires_at, created_at
+                        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                         """,
                         (
                             sqlite_id,
@@ -565,12 +611,14 @@ class SupabaseHandler:
                             job.get("location"),
                             sqlite_url,
                             job.get("source"),
+                            job.get("description", ""),
+                            json.dumps(job.get("required_skills", [])),
                             json.dumps(job.get("matched_skills", [])),
-                            job.get("relevance_score", 0.0),
+                            job.get("relevance_score"),
                             job.get("match_reason", ""),
-                            int(job.get("is_remote", False)),
+                            int(bool(job.get("is_remote", False))),
                             job.get("job_type", "internship/entry-level"),
-                            job.get("employment_type"),
+                            job.get("employment_type", "full_time"),
                             job.get("compensation_type", "undisclosed"),
                             job.get("compensation_currency"),
                             job.get("compensation_min"),
@@ -582,8 +630,14 @@ class SupabaseHandler:
                             job.get("remote_eligibility"),
                             job.get("source_publisher"),
                             job.get("source_attribution_url"),
-                            job.get("posted_at", now_iso),
-                            job.get("created_at", now_iso),
+                            sqlite_status,
+                            int(bool(job.get("is_msot_post", False))),
+                            int(bool(job.get("is_sample", False))),
+                            job.get("posted_at"),
+                            job.get("last_checked_at"),
+                            job.get("closed_at"),
+                            job.get("expires_at"),
+                            job.get("created_at") or now_iso,
                         ),
                     )
                     saved_count += 1

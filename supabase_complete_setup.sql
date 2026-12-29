@@ -208,10 +208,14 @@ CREATE TABLE IF NOT EXISTS public.discovered_jobs (
   remote_eligibility text,
   source_publisher text,
   source_attribution_url text,
-  publication_status text DEFAULT 'published',
+  publication_status text DEFAULT 'unpublished' CHECK (publication_status IN ('published', 'unpublished', 'closed', 'retired')),
   boolean_matched boolean DEFAULT false,
   is_msot_post boolean DEFAULT false,
-  posted_at timestamptz DEFAULT now(),
+  is_sample boolean NOT NULL DEFAULT false,
+  posted_at timestamptz,
+  last_checked_at timestamptz,
+  closed_at timestamptz,
+  expires_at timestamptz,
   created_at timestamptz DEFAULT now(),
   updated_at timestamptz DEFAULT now()
 );
@@ -236,13 +240,23 @@ ALTER TABLE public.discovered_jobs ADD COLUMN IF NOT EXISTS work_mode TEXT;
 ALTER TABLE public.discovered_jobs ADD COLUMN IF NOT EXISTS remote_eligibility TEXT;
 ALTER TABLE public.discovered_jobs ADD COLUMN IF NOT EXISTS source_publisher TEXT;
 ALTER TABLE public.discovered_jobs ADD COLUMN IF NOT EXISTS source_attribution_url TEXT;
-ALTER TABLE public.discovered_jobs ADD COLUMN IF NOT EXISTS publication_status TEXT DEFAULT 'published';
+ALTER TABLE public.discovered_jobs ADD COLUMN IF NOT EXISTS publication_status TEXT DEFAULT 'unpublished';
 ALTER TABLE public.discovered_jobs ADD COLUMN IF NOT EXISTS boolean_matched BOOLEAN DEFAULT false;
 ALTER TABLE public.discovered_jobs ADD COLUMN IF NOT EXISTS is_msot_post BOOLEAN DEFAULT false;
+ALTER TABLE public.discovered_jobs ADD COLUMN IF NOT EXISTS is_sample BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE public.discovered_jobs ADD COLUMN IF NOT EXISTS last_checked_at TIMESTAMPTZ;
+ALTER TABLE public.discovered_jobs ADD COLUMN IF NOT EXISTS closed_at TIMESTAMPTZ;
+ALTER TABLE public.discovered_jobs ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
 ALTER TABLE public.discovered_jobs ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT now();
+ALTER TABLE public.discovered_jobs ALTER COLUMN posted_at DROP DEFAULT;
+ALTER TABLE public.discovered_jobs ALTER COLUMN publication_status SET DEFAULT 'unpublished';
+ALTER TABLE public.discovered_jobs DROP CONSTRAINT IF EXISTS discovered_jobs_publication_status_check;
+ALTER TABLE public.discovered_jobs ADD CONSTRAINT discovered_jobs_publication_status_check CHECK (publication_status IN ('published', 'unpublished', 'closed', 'retired'));
 
 CREATE INDEX IF NOT EXISTS idx_jobs_student_created ON public.discovered_jobs(student_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_jobs_relevance ON public.discovered_jobs(relevance_score DESC);
+CREATE INDEX IF NOT EXISTS idx_discovered_jobs_freshness ON public.discovered_jobs(publication_status, is_sample, last_checked_at DESC);
+CREATE INDEX IF NOT EXISTS idx_discovered_jobs_expires_at ON public.discovered_jobs(expires_at) WHERE expires_at IS NOT NULL;
 
 -- ────────────────────────────────────────────────────────────────────
 -- 8. APPLICATION TRACKER (Kanban Job Application Board)

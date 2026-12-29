@@ -308,7 +308,7 @@ export function discoveredJobToFilterable(job: DiscoveredJob): FilterableJob {
     company: job.company,
     location: job.location,
     description: job.description,
-    source: job.source,
+    source: job.source ?? '',
     sourcePublisher: job.source_publisher ?? null,
     requiredSkills: job.required_skills,
     isRemote: job.is_remote,

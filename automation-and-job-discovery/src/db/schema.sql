@@ -102,10 +102,14 @@ CREATE TABLE IF NOT EXISTS discovered_jobs (
     remote_eligibility TEXT,
     source_publisher TEXT,
     source_attribution_url TEXT,
-    publication_status TEXT DEFAULT 'published',
+    publication_status TEXT DEFAULT 'unpublished' CHECK (publication_status IN ('published', 'unpublished', 'closed', 'retired')),
     boolean_matched BOOLEAN DEFAULT false,
     is_msot_post BOOLEAN DEFAULT false,       -- true = admin-posted job, false = JSearch discovered
-    posted_at TIMESTAMPTZ DEFAULT NOW(),
+    is_sample BOOLEAN NOT NULL DEFAULT false,
+    posted_at TIMESTAMPTZ,
+    last_checked_at TIMESTAMPTZ,
+    closed_at TIMESTAMPTZ,
+    expires_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
@@ -126,14 +130,24 @@ ALTER TABLE discovered_jobs ADD COLUMN IF NOT EXISTS work_mode TEXT;
 ALTER TABLE discovered_jobs ADD COLUMN IF NOT EXISTS remote_eligibility TEXT;
 ALTER TABLE discovered_jobs ADD COLUMN IF NOT EXISTS source_publisher TEXT;
 ALTER TABLE discovered_jobs ADD COLUMN IF NOT EXISTS source_attribution_url TEXT;
-ALTER TABLE discovered_jobs ADD COLUMN IF NOT EXISTS publication_status TEXT DEFAULT 'published';
+ALTER TABLE discovered_jobs ADD COLUMN IF NOT EXISTS publication_status TEXT DEFAULT 'unpublished';
 ALTER TABLE discovered_jobs ADD COLUMN IF NOT EXISTS boolean_matched BOOLEAN DEFAULT false;
 ALTER TABLE discovered_jobs ADD COLUMN IF NOT EXISTS is_msot_post BOOLEAN DEFAULT false;
+ALTER TABLE discovered_jobs ADD COLUMN IF NOT EXISTS is_sample BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE discovered_jobs ADD COLUMN IF NOT EXISTS last_checked_at TIMESTAMPTZ;
+ALTER TABLE discovered_jobs ADD COLUMN IF NOT EXISTS closed_at TIMESTAMPTZ;
+ALTER TABLE discovered_jobs ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
 ALTER TABLE discovered_jobs ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
+ALTER TABLE discovered_jobs ALTER COLUMN posted_at DROP DEFAULT;
+ALTER TABLE discovered_jobs ALTER COLUMN publication_status SET DEFAULT 'unpublished';
+ALTER TABLE discovered_jobs DROP CONSTRAINT IF EXISTS discovered_jobs_publication_status_check;
+ALTER TABLE discovered_jobs ADD CONSTRAINT discovered_jobs_publication_status_check CHECK (publication_status IN ('published', 'unpublished', 'closed', 'retired'));
 
 CREATE INDEX IF NOT EXISTS idx_jobs_student_created ON discovered_jobs(student_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_jobs_relevance ON discovered_jobs(relevance_score DESC);
 CREATE INDEX IF NOT EXISTS idx_jobs_company ON discovered_jobs(company);
+CREATE INDEX IF NOT EXISTS idx_discovered_jobs_freshness ON discovered_jobs(publication_status, is_sample, last_checked_at DESC);
+CREATE INDEX IF NOT EXISTS idx_discovered_jobs_expires_at ON discovered_jobs(expires_at) WHERE expires_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_jobs_application_deadline ON discovered_jobs(application_deadline) WHERE application_deadline IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_jobs_work_mode ON discovered_jobs(work_mode) WHERE work_mode IS NOT NULL;
 

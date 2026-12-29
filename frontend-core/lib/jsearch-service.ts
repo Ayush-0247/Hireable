@@ -105,7 +105,7 @@ export function mergeJobRowPreservingOwnership(
     ? existing.publication_status.trim().toLowerCase()
     : '';
   const preserveStatus: DiscoveredJob['publication_status'] =
-    existingStatus === 'unpublished' || existingStatus === 'retired'
+    existingStatus === 'unpublished' || existingStatus === 'closed' || existingStatus === 'retired'
       ? existingStatus
       : incoming.publication_status;
   const preserveMsot = existing.is_msot_post === true ? true : incoming.is_msot_post;
@@ -154,6 +154,7 @@ export function normalizeJSearchJobs(
   skills: ReadonlyArray<string>,
 ): DiscoveredJob[] {
   const results: DiscoveredJob[] = [];
+  const checkedAt = new Date().toISOString();
 
   for (let idx = 0; idx < rawJobs.length; idx += 1) {
     const raw = rawJobs[idx];
@@ -221,7 +222,15 @@ export function normalizeJSearchJobs(
       publication_status: 'published',
       boolean_matched: true,
       is_msot_post: false,
-      posted_at: String(raw.job_posted_at_datetime_utc || new Date().toISOString()),
+      is_sample: false,
+      posted_at: typeof raw.job_posted_at_datetime_utc === 'string' && raw.job_posted_at_datetime_utc.trim()
+        ? raw.job_posted_at_datetime_utc.trim()
+        : null,
+      last_checked_at: checkedAt,
+      closed_at: null,
+      expires_at: typeof raw.job_offer_expiration_datetime_utc === 'string' && raw.job_offer_expiration_datetime_utc.trim()
+        ? raw.job_offer_expiration_datetime_utc.trim()
+        : null,
     } as DiscoveredJob);
   }
 
@@ -319,7 +328,11 @@ function generateCuratedFallbackJobs(targetRole: string, profileSkills: string[]
       publication_status: 'published',
       boolean_matched: true,
       is_msot_post: false,
+      is_sample: true,
       posted_at: postDate,
+      last_checked_at: null,
+      closed_at: null,
+      expires_at: null,
     };
   });
 }

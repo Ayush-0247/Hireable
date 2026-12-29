@@ -194,7 +194,7 @@ export interface JobApplication {
   createdAt: string;
 }
 
-export type JobStatus = 'published' | 'unpublished' | 'retired';
+export type JobStatus = 'published' | 'unpublished' | 'closed' | 'retired';
 export type CompensationType = 'monthly_stipend' | 'annual_salary' | 'unpaid' | 'undisclosed';
 export type WorkMode = 'remote' | 'hybrid' | 'onsite';
 
@@ -204,11 +204,11 @@ export interface DiscoveredJob {
   company: string;
   location: string;
   url: string;
-  source: string;
+  source: string | null;
   description: string;
   required_skills: string[]; // jsonb mapped to array
   matched_skills: string[]; // jsonb mapped to array
-  relevance_score: number; // numeric(5,2)
+  relevance_score: number | null; // numeric(5,2)
   match_reason: string;
   is_remote: boolean;
   job_type: string;
@@ -226,7 +226,11 @@ export interface DiscoveredJob {
   source_attribution_url?: string | null;
   publication_status: JobStatus;
   is_msot_post: boolean;
-  posted_at: string;
+  posted_at: string | null;
+  last_checked_at?: string | null;
+  is_sample?: boolean;
+  closed_at?: string | null;
+  expires_at?: string | null;
 }
 
 export interface JobPosting {
@@ -248,6 +252,10 @@ export interface JobPosting {
   isRemote?: boolean;
   isMsotPost?: boolean;
   postedAt?: string;
+  lastCheckedAt?: string;
+  isSample?: boolean;
+  closedAt?: string;
+  expiresAt?: string;
   compensationType?: CompensationType;
   compensationCurrency?: string | null;
   compensationMin?: number | null;

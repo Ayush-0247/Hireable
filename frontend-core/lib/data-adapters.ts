@@ -112,9 +112,10 @@ function normalizeEmploymentType(value: unknown): JobPosting['employmentType'] {
 
 function normalizeJobStatus(value: unknown): JobStatus {
   const status = readString(value).toLowerCase();
-  if (status === 'unpublished') return 'unpublished';
+  if (status === 'published') return 'published';
+  if (status === 'closed') return 'closed';
   if (status === 'retired') return 'retired';
-  return 'published';
+  return 'unpublished';
 }
 
 export function normalizeDiscoveredJobs(value: unknown): JobPosting[] {
@@ -153,13 +154,17 @@ export function normalizeDiscoveredJobs(value: unknown): JobPosting[] {
       updatedAt: readString(item.updated_at, createdAt),
       source: readString(item.source) || undefined,
       matchedSkills: readStringArray(item.matched_skills),
-      matchScore: item.relevance_score === null || item.relevance_score === undefined
+      matchScore: item.relevance_score === null || item.relevance_score === undefined || item.relevance_score === ''
         ? undefined
         : clampScore(item.relevance_score),
       matchReason: matchReason || undefined,
       isRemote: typeof item.is_remote === 'boolean' ? item.is_remote : undefined,
       isMsotPost: item.is_msot_post === true,
       postedAt: readString(item.posted_at) || undefined,
+      lastCheckedAt: readString(item.last_checked_at) || undefined,
+      isSample: item.is_sample === true,
+      closedAt: readString(item.closed_at) || undefined,
+      expiresAt: readString(item.expires_at) || undefined,
       compensationType: 'compensation_type' in item ? normalizeCompensationType(item.compensation_type) : undefined,
       compensationCurrency: 'compensation_currency' in item ? (readString(item.compensation_currency).trim() || null) : undefined,
       compensationMin: 'compensation_min' in item ? minAmount : undefined,
