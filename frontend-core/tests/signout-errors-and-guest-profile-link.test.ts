@@ -87,6 +87,19 @@ describe('/signout', () => {
     await waitFor(() => expect(hoisted.toastError).toHaveBeenCalledWith('Supabase is not configured.'));
     expect(hoisted.toastSuccess).not.toHaveBeenCalled();
   });
+
+  it('signs out once under StrictMode, so a failure is not followed by a success message', async () => {
+    // The first attempt removes the local session, so a second one would report success.
+    hoisted.signOut
+      .mockResolvedValueOnce({ error: { message: 'Session service is down' } })
+      .mockResolvedValue({ error: null });
+    render(React.createElement(React.StrictMode, null, React.createElement(SignOutPage)));
+
+    await waitFor(() => expect(hoisted.replace).toHaveBeenCalledWith('/signin'));
+    expect(hoisted.signOut).toHaveBeenCalledTimes(1);
+    expect(hoisted.toastError).toHaveBeenCalledTimes(1);
+    expect(hoisted.toastSuccess).not.toHaveBeenCalled();
+  });
 });
 
 describe('/signin', () => {
