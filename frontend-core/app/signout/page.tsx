@@ -13,7 +13,9 @@ export default function SignOutPage() {
   useEffect(() => {
     (async () => {
       await signOut();
-      toast.success('Signed out successfully');
+      const authError = useAuthStore.getState().error;
+      if (authError) toast.error(authError);
+      else toast.success('Signed out successfully');
       router.replace('/signin');
     })();
   }, [signOut, router]);
